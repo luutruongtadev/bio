@@ -64,7 +64,9 @@ jobs:
           Copy-Item python/bio_dich.py, python/Chay-Bio.cmd, python/README.md, LICENSE, NOTICE -Destination $out
 
       - name: Tải model (ghim commit + kiểm SHA-256)
-        run: python dist/Bio/bio_dich.py --tai-model
+        run: |
+          python dist/Bio/bio_dich.py --tai-model --model tiny.en
+          python dist/Bio/bio_dich.py --tai-model --model base.en
 
       - name: Thử trên Windows, KHÔNG mạng, chỉ dùng thư viện đóng gói
         shell: pwsh

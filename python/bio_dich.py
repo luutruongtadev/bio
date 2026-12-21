@@ -5,7 +5,7 @@ Bio — nghe cuộc họp tiếng Anh, hiện phụ đề tiếng Việt (chỉ 
 Cách chạy (Windows 10 bản 2004 trở lên / Windows 11, Python 3.10+):
     py bio_dich.py                  nghe âm thanh hệ thống, hiện phụ đề
     py bio_dich.py --file a.wav     thử với một file WAV (in kết quả ra màn hình)
-    py bio_dich.py --model small.en nhận dạng chính xác hơn nhưng chậm hơn
+    py bio_dich.py --model base.en  nhận dạng chính xác hơn nhưng chậm hơn (mặc định: tiny.en)
 
 Lần đầu: tự cài thư viện (pip) và tự tải model (~220 MB). Cần mạng MỘT lần.
 Sau đó chạy hoàn toàn offline: âm thanh và văn bản không rời khỏi máy.
@@ -603,8 +603,11 @@ def self_test(model_name):
 def main():
     ap = argparse.ArgumentParser(description="Phụ đề tiếng Việt cho cuộc họp tiếng Anh")
     ap.add_argument("--file", help="thử với một file WAV thay vì nghe trực tiếp")
-    ap.add_argument("--model", default="base.en", choices=list(WHISPER_MODELS),
-                    help="model nhận dạng: tiny.en (nhanh nhất), base.en (mặc định), small.en (chính xác hơn)")
+    # tiny.en: đo trên đoạn 4 s nhanh hơn base.en 2,4 lần (0,33 s so với 0,79 s), CPU giảm
+    # một nửa -> ít làm giật video / app họp hơn. Đổi lại kém chính xác hơn khi giọng khó nghe.
+    ap.add_argument("--model", default="tiny.en", choices=list(WHISPER_MODELS),
+                    help="model nhận dạng: tiny.en (mặc định, nhanh nhất), base.en (chính xác hơn), "
+                         "small.en (chính xác nhất, chậm)")
     ap.add_argument("--font", type=int, default=26, help="cỡ chữ phụ đề")
     ap.add_argument("--top", action="store_true", help="đặt phụ đề ở trên thay vì dưới")
     ap.add_argument("--opacity", type=float, default=0.85, help="độ đục nền 0.3–1.0")
