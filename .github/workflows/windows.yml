@@ -37,9 +37,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install pyflakes
+      - run: python -m pip install pyflakes numpy
       - run: python -m py_compile python/bio_dich.py
-      - run: python -m pyflakes python/bio_dich.py
+      - run: python -m pyflakes python/bio_dich.py python/test_bio.py
+      - name: Test bộ cắt câu
+        working-directory: python
+        run: python test_bio.py
 
   # Gói Python dùng ngay: thư viện + model đi kèm, không cần pip/mạng trên máy người dùng.
   package-python:

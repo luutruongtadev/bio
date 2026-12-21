@@ -33,6 +33,11 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:  # noqa: BLE001
         pass
 
+# Luồng tính toán (OpenMP) mặc định "quay chờ" tốn CPU sau mỗi lần xử lý; cho chúng ngủ
+# ngay để nhường CPU cho video / app họp. Phải đặt TRƯỚC khi nạp ctranslate2.
+os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
+os.environ.setdefault("KMP_BLOCKTIME", "0")
+
 HERE = Path(__file__).resolve().parent
 MODELS_DIR = HERE / "models"
 RECORD_DIR = HERE / "ban_ghi"
@@ -217,19 +222,25 @@ class Recognizer:
 
 # ---------------------------------------------------------------- chia câu theo khoảng lặng
 class Segmenter:
-    """Gom âm thanh 16 kHz; trả về một đoạn khi người nói ngừng ~0.5 s hoặc đoạn dài ~7 s."""
+    """Gom âm thanh 16 kHz; trả về một đoạn khi người nói ngừng ~0.5 s, hoặc ở khoảng lặng ngắn sau ~4 s (tối đa 6 s)."""
 
-    def __init__(self, rate=16000, silence_s=0.5, max_s=7.0, min_s=1.5, min_threshold=0.006):
+    MAX_THRESHOLD = 0.03  # tiếng nói thường ở mức 0,05–0,3
+
+    def __init__(self, rate=16000, silence_s=0.5, max_s=4.0, hard_max_s=6.0, min_s=1.5, min_threshold=0.006):
         import collections
 
         import numpy as np
 
         self.np = np
         self.rate, self.silence, self.max, self.min = rate, silence_s, max_s, min_s
+        self.hard_max = hard_max_s
         self.min_thr = min_threshold
-        # Mức ồn nền = mức nhỏ nhất trong ~5 s gần nhất; "lặng" = dưới 2,5 lần mức đó.
+        # Mức ồn nền = mức ở bách phân vị 10 trong ~10 s gần nhất; "lặng" = dưới 2,5 lần mức đó.
+        # (Dùng mức nhỏ nhất thì một khoảnh khắc lặng tuyệt đối kéo ngưỡng xuống quá thấp.)
         # Ngưỡng cố định không dùng được: tiếng nền cuộc họp thường cao hơn nó.
-        self.levels = collections.deque(maxlen=50)
+        # Có trần MAX_THRESHOLD: nếu âm thanh to liên tục (nhạc, nói liền) thì "ồn nền"
+        # dâng lên bằng tiếng nói và tiếng nói sẽ bị coi là im lặng.
+        self.levels = collections.deque(maxlen=100)
         self.buf = []
         self.n = 0
         self.quiet = 0
@@ -241,20 +252,39 @@ class Segmenter:
             return None
         level = float(np.sqrt(np.mean(chunk**2)))
         self.levels.append(level)
-        threshold = max(self.min_thr, 2.5 * min(self.levels))
+        floor = float(np.percentile(self.levels, 10))  # bỏ qua vài khoảnh khắc lặng bất thường
+        threshold = min(self.MAX_THRESHOLD, max(self.min_thr, 2.5 * floor))
         loud = level > threshold
         if not self.voiced and not loud:
             return None  # bỏ qua im lặng trước khi có tiếng
         self.voiced = True
-        self.buf.append(chunk)
+        self.buf.append((chunk, loud))
         self.n += len(chunk)
         self.quiet = 0 if loud else self.quiet + len(chunk)
         dur = self.n / self.rate
-        if dur >= self.max or (dur >= self.min and self.quiet >= self.silence * self.rate):
-            out = np.concatenate(self.buf)
-            self.buf, self.n, self.quiet, self.voiced = [], 0, 0, False
-            return out
+        if dur >= self.min and self.quiet >= self.silence * self.rate:
+            return self._cut(len(self.buf))  # người nói ngừng: chốt cả đoạn
+        if dur >= self.max:
+            # Quá 4 s: cắt ở khoảng lặng THẬT gần nhất trong ~1,5 s cuối (giữa các cụm từ).
+            # Không có thì đợi tiếp tới khoảng lặng đầu tiên, tối đa 6 s.
+            # (Cắt ở chỗ "nhỏ tiếng nhất" dễ rơi vào giữa một từ -> nhận dạng sai.)
+            first = max(1, len(self.buf) - int(1.5 * self.rate / max(1, len(chunk))))
+            pauses = [i for i in range(first, len(self.buf)) if not self.buf[i][1]]
+            if pauses:
+                return self._cut(pauses[-1] + 1)
+            if dur >= self.hard_max:
+                return self._cut(len(self.buf))
         return None
+
+    def _cut(self, k):
+        np = self.np
+        out = np.concatenate([c for c, _ in self.buf[:k]])
+        rest = self.buf[k:]
+        self.buf = rest
+        self.n = sum(len(c) for c, _ in rest)
+        self.quiet = 0
+        self.voiced = bool(rest)
+        return out
 
 
 def to_mono_16k(data, channels, rate):
@@ -455,6 +485,21 @@ def run_file(path, asr, mt):
     print(f"\nTổng thời gian: {time.time() - t0:.1f}s")
 
 
+BELOW_NORMAL_PRIORITY_CLASS = 0x4000
+
+
+def lower_priority():
+    """Chạy Bio ở mức ưu tiên dưới bình thường: khi CPU bận, video và app họp được dùng
+    CPU trước, Bio chỉ dùng phần còn dư (phụ đề có thể chậm hơn chút, nhưng không làm giật)."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+
+    k32 = ctypes.windll.kernel32
+    k32.GetCurrentProcess.restype = ctypes.c_void_p
+    return bool(k32.SetPriorityClass(ctypes.c_void_p(k32.GetCurrentProcess()), BELOW_NORMAL_PRIORITY_CLASS))
+
+
 def run_live(args, asr, mt):
     win = CaptionWindow(args.font, args.top, args.opacity, args.song_ngu)
     audio_q = queue.Queue(maxsize=200)
@@ -577,6 +622,8 @@ def main():
     if args.tu_kiem_tra:
         sys.exit(self_test(args.model))
 
+    if lower_priority():
+        print("Bio chạy ở mức ưu tiên thấp để không làm giật video / app họp.")
     threads = max(2, (os.cpu_count() or 4) // 2)
     asr = Recognizer(args.model, threads)
     mt = Translator(threads)

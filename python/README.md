@@ -29,6 +29,10 @@ Cần: Windows 10 bản 2004+ hoặc Windows 11, Python 3.10+ (có tkinter, bả
 | `py bio_dich.py --tu-kiem-tra` | Tự kiểm tra từng phần, báo OK/LỖI |
 
 ## Lưu ý
+- Bio chạy ở **mức ưu tiên thấp**: khi máy bận, video và app họp được dùng CPU trước.
+  Nếu vẫn giật, thử `--model tiny.en` (nhẹ hơn khoảng một nửa).
+- Phụ đề hiện sau mỗi khoảng nghỉ của người nói. Nếu nói liền, cắt ở khoảng nghỉ ngắn
+  đầu tiên sau ~4 giây (tối đa 6 giây), nên câu dài có thể bị chia làm hai.
 - Cửa sổ đen (console) **không** hiện nội dung phụ đề, vì nó **không** được ẩn khỏi chia sẻ màn hình.
 - Nếu mạng công ty có proxy và bước cài thư viện báo lỗi:
   `py -m pip install --user --proxy http://PROXY:PORT faster-whisper sentencepiece PyAudioWPatch`
