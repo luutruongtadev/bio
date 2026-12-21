@@ -39,6 +39,16 @@ os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
 os.environ.setdefault("KMP_BLOCKTIME", "0")
 
 HERE = Path(__file__).resolve().parent
+
+# Khi nghe trực tiếp chỉ in "Running"; thông tin chi tiết chỉ in ở --file / --tu-kiem-tra.
+# Lỗi, cảnh báo và việc cài/tải lần đầu luôn được in.
+VERBOSE = True
+
+
+def info(msg):
+    if VERBOSE:
+        print(msg)
+
 MODELS_DIR = HERE / "models"
 RECORD_DIR = HERE / "ban_ghi"
 
@@ -205,7 +215,7 @@ class Recognizer:
         from faster_whisper import WhisperModel
 
         path = get_whisper_model(model_name)
-        print(f"Đang nạp model nhận dạng '{model_name}'...")
+        info(f"Đang nạp model nhận dạng '{model_name}'...")
         self.model = WhisperModel(str(path), device="cpu", compute_type="int8", cpu_threads=threads)
 
     def __call__(self, audio16k):
@@ -311,7 +321,7 @@ def start_loopback(on_audio):
     except Exception as e:  # noqa: BLE001
         sys.exit(f"Không tìm thấy thiết bị thu âm hệ thống (WASAPI loopback): {e}")
     ch, rate = dev["maxInputChannels"], int(dev["defaultSampleRate"])
-    print(f"Đang nghe: {dev['name']} ({rate} Hz, {ch} kênh)")
+    info(f"Đang nghe: {dev['name']} ({rate} Hz, {ch} kênh)")
 
     def cb(data, frames, info, status):
         on_audio(to_mono_16k(data, ch, rate))
@@ -534,7 +544,7 @@ def run_live(args, asr, mt):
     p, stream = start_loopback(on_audio)
     threading.Thread(target=worker, daemon=True).start()
     # KHÔNG in nội dung phụ đề ra cửa sổ đen: khi chia sẻ cả màn hình, cửa sổ đó người khác thấy được.
-    print("Đang chạy. Phụ đề hiện ở cửa sổ riêng. Chuột phải vào phụ đề hoặc Ctrl+C để đóng.")
+    print("Running")
 
     def poll():
         try:
@@ -557,7 +567,7 @@ def run_live(args, asr, mt):
     p.terminate()
     saved = save_transcript(items)
     if saved:
-        print(f"Đã lưu bản ghi: {saved} (và file .md cùng tên)")
+        info(f"Đã lưu bản ghi: {saved} (và file .md cùng tên)")
 
 
 def self_test(model_name):
@@ -625,12 +635,14 @@ def main():
     if args.tu_kiem_tra:
         sys.exit(self_test(args.model))
 
-    if lower_priority():
-        print("thegreenroom-assign chạy ở mức ưu tiên thấp để không làm giật video / app họp.")
+    global VERBOSE
+    if not args.file:
+        VERBOSE = False  # nghe trực tiếp: cửa sổ đen chỉ hiện "Running"
+    lower_priority()
     threads = max(2, (os.cpu_count() or 4) // 2)
     asr = Recognizer(args.model, threads)
     mt = Translator(threads)
-    print("Model đã sẵn sàng (chạy offline).")
+    info("Model đã sẵn sàng (chạy offline).")
 
     if args.file:
         run_file(args.file, asr, mt)
