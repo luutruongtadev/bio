@@ -48,6 +48,49 @@ pub fn to_markdown(segments: &[Segment], title: &str) -> String {
     out
 }
 
+/// Tên phiên dạng `hop-YYYYMMDD-HHMMSS` (giờ UTC) từ số giây Unix.
+pub fn session_name(unix_secs: u64) -> String {
+    let days = (unix_secs / 86_400) as i64;
+    let rem = unix_secs % 86_400;
+    // Thuật toán civil_from_days (Howard Hinnant).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "hop-{y:04}{m:02}{d:02}-{:02}{:02}{:02}",
+        rem / 3600,
+        (rem % 3600) / 60,
+        rem % 60
+    )
+}
+
+/// Lưu một phiên nghe ra hai file trong `dir`: `<ten>.srt` (song ngữ) và `<ten>.md`.
+/// Trả về đường dẫn hai file. Không làm gì nếu không có đoạn nào.
+pub fn save_session(
+    dir: &std::path::Path,
+    name: &str,
+    segments: &[Segment],
+) -> std::io::Result<Option<(std::path::PathBuf, std::path::PathBuf)>> {
+    if segments.is_empty() {
+        return Ok(None);
+    }
+    std::fs::create_dir_all(dir)?;
+    let srt = dir.join(format!("{name}.srt"));
+    let md = dir.join(format!("{name}.md"));
+    std::fs::write(&srt, to_srt(segments, true))?;
+    std::fs::write(
+        &md,
+        to_markdown(segments, &format!("Bản ghi cuộc họp — {name}")),
+    )?;
+    Ok(Some((srt, md)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,5 +146,34 @@ mod tests {
         let m = to_markdown(&segs, "t");
         assert!(m.contains("a\\|b"));
         assert!(m.contains("c\\|d"));
+    }
+
+    #[test]
+    fn luu_phien_ra_srt_va_md() {
+        let dir = std::env::temp_dir().join(format!("bio-save-{}", std::process::id()));
+        let (srt, md) = save_session(&dir, "hop-thu", &sample()).unwrap().unwrap();
+        assert!(std::fs::read_to_string(&srt)
+            .unwrap()
+            .contains("Hello everyone."));
+        assert!(std::fs::read_to_string(&md)
+            .unwrap()
+            .contains("Chào mọi người."));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn phien_rong_khong_tao_file() {
+        let dir = std::env::temp_dir().join(format!("bio-empty-{}", std::process::id()));
+        assert!(save_session(&dir, "x", &[]).unwrap().is_none());
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn ten_phien_theo_ngay_gio() {
+        assert_eq!(session_name(0), "hop-19700101-000000");
+        // 2026-12-21 19:18:11 UTC
+        assert_eq!(session_name(1_797_880_691), "hop-20261221-191811");
+        // Ngày nhuận 2024-02-29 12:00:00 UTC
+        assert_eq!(session_name(1_709_208_000), "hop-20240229-120000");
     }
 }

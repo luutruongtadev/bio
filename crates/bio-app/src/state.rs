@@ -17,6 +17,9 @@ pub struct Session {
     running: Arc<AtomicBool>,
     handle: Option<JoinHandle<()>>,
     pub transcript: Arc<Mutex<Transcript>>,
+    /// Giữ một tham chiếu để ẩn phụ đề khi dừng, và để lần drop cuối cùng
+    /// (DestroyWindow) xảy ra trên luồng UI đã tạo cửa sổ — không phải luồng xử lý.
+    caption: Arc<dyn CaptionWindow + Send + Sync>,
 }
 
 impl Session {
@@ -74,6 +77,7 @@ impl Session {
             running,
             handle: Some(handle),
             transcript,
+            caption,
         })
     }
 
@@ -83,6 +87,7 @@ impl Session {
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
+        self.caption.hide();
     }
 }
 

@@ -35,6 +35,7 @@ pub enum Engine {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct CaptionStyle {
     /// Cỡ chữ (pt).
     pub font_size: u32,
@@ -56,7 +57,8 @@ impl Default for CaptionStyle {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Config {
     pub engine: Engine,
     /// Id model ASR đã chọn, khớp với models/manifest.json.
@@ -68,7 +70,25 @@ pub struct Config {
     pub save_transcript: bool,
 }
 
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            engine: Engine::Offline,
+            asr_model_id: String::new(),
+            mt_model_id: String::new(),
+            caption: CaptionStyle::default(),
+            // Mặc định lưu bản ghi song ngữ trên máy (không gửi đi đâu).
+            save_transcript: true,
+        }
+    }
+}
+
 impl Config {
+    /// Thư mục chứa bản ghi đã lưu: %APPDATA%\Bio\recordings.
+    pub fn recordings_dir() -> PathBuf {
+        Self::data_dir().join("recordings")
+    }
+
     /// Thư mục dữ liệu: %APPDATA%\Bio trên Windows.
     pub fn data_dir() -> PathBuf {
         directories::ProjectDirs::from("vn", "Bio", "Bio")
@@ -112,6 +132,15 @@ mod tests {
         assert_eq!(c.engine, Engine::Offline);
         assert_eq!(c.caption.display, DisplayMode::VietnameseOnly);
         assert_eq!(c.caption.anchor, CaptionAnchor::Bottom);
+        assert!(c.save_transcript);
+    }
+
+    #[test]
+    fn json_thieu_truong_van_doc_duoc() {
+        // Cấu hình cũ thiếu trường mới không được làm hỏng việc nạp.
+        let c: Config = serde_json::from_str(r#"{"engine":"offline"}"#).unwrap();
+        assert!(c.save_transcript);
+        assert_eq!(c.caption.font_size, 28);
     }
 
     #[test]

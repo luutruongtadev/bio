@@ -12,4 +12,6 @@ log.workspace = true
 crossbeam-channel.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows = { workspace = true }
+windows = { workspace = true, features = ["implement"] }
+# Macro #[implement] tham chiếu trực tiếp crate `windows_core`.
+windows-core = "0.58"

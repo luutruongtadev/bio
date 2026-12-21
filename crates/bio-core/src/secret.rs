@@ -14,11 +14,10 @@ fn secret_path() -> PathBuf {
 mod imp {
     use super::secret_path;
     use anyhow::{anyhow, Result};
-    use windows::Win32::Foundation::HLOCAL;
+    use windows::Win32::Foundation::{LocalFree, HLOCAL};
     use windows::Win32::Security::Cryptography::{
         CryptProtectData, CryptUnprotectData, CRYPT_INTEGER_BLOB,
     };
-    use windows::Win32::System::Memory::LocalFree;
 
     unsafe fn blob(data: &[u8]) -> CRYPT_INTEGER_BLOB {
         CRYPT_INTEGER_BLOB {
@@ -29,9 +28,9 @@ mod imp {
 
     pub fn store(plaintext: &str) -> Result<()> {
         unsafe {
-            let mut input = blob(plaintext.as_bytes());
+            let input = blob(plaintext.as_bytes());
             let mut out = CRYPT_INTEGER_BLOB::default();
-            CryptProtectData(&mut input, None, None, None, None, 0, &mut out)
+            CryptProtectData(&input, None, None, None, None, 0, &mut out)
                 .map_err(|e| anyhow!("CryptProtectData lỗi: {e}"))?;
             let bytes = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
             let _ = LocalFree(HLOCAL(out.pbData as *mut _));
@@ -50,9 +49,9 @@ mod imp {
             return Ok(None);
         };
         unsafe {
-            let mut input = blob(&bytes);
+            let input = blob(&bytes);
             let mut out = CRYPT_INTEGER_BLOB::default();
-            CryptUnprotectData(&mut input, None, None, None, None, 0, &mut out)
+            CryptUnprotectData(&input, None, None, None, None, 0, &mut out)
                 .map_err(|e| anyhow!("CryptUnprotectData lỗi: {e}"))?;
             let plain = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
             let _ = LocalFree(HLOCAL(out.pbData as *mut _));

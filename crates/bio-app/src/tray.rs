@@ -6,6 +6,7 @@
 use crate::state::Session;
 use bio_caption::{CaptionError, CaptionWindow, WinCaptionWindow};
 use bio_core::config::Config;
+use std::cell::RefCell;
 use std::sync::Arc;
 
 use windows::core::{w, PCWSTR};
@@ -32,13 +33,25 @@ struct App {
     session: Option<Session>,
 }
 
-static mut APP: Option<App> = None;
+// Trạng thái app chỉ sống trên luồng UI. Dùng thread_local + RefCell thay cho
+// `static mut` (UB). Quy tắc: KHÔNG giữ borrow qua lời gọi modal
+// (MessageBoxW, TrackPopupMenu) vì chúng chạy vòng lặp tin nhắn có thể gọi lại
+// wndproc → borrow lần hai → panic.
+thread_local! {
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+}
+
+fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> R {
+    APP.with(|a| f(a.borrow_mut().as_mut().expect("APP chưa khởi tạo")))
+}
 
 pub fn run(config: Config) -> anyhow::Result<()> {
     unsafe {
-        APP = Some(App {
-            config,
-            session: None,
+        APP.with(|a| {
+            *a.borrow_mut() = Some(App {
+                config,
+                session: None,
+            })
         });
 
         let wc = WNDCLASSW {
@@ -111,8 +124,7 @@ unsafe fn show_menu(hwnd: HWND) {
         Ok(m) => m,
         Err(_) => return,
     };
-    let app = APP.as_ref().unwrap();
-    let listening = app.session.is_some();
+    let listening = with_app(|app| app.session.is_some());
 
     if listening {
         let _ = AppendMenuW(menu, MF_STRING, ID_STOP, w!("Dừng"));
@@ -131,7 +143,7 @@ unsafe fn show_menu(hwnd: HWND) {
         TPM_RIGHTBUTTON | TPM_BOTTOMALIGN,
         pt.x,
         pt.y,
-        Some(0),
+        0,
         hwnd,
         None,
     );
@@ -139,38 +151,55 @@ unsafe fn show_menu(hwnd: HWND) {
 }
 
 unsafe fn on_start() {
-    let app = APP.as_mut().unwrap();
-    if app.session.is_some() {
-        return;
-    }
-    // Tạo cửa sổ phụ đề: áp affinity NGAY. Nếu lỗi → KHÔNG nghe, báo người dùng.
-    let caption: Arc<dyn CaptionWindow + Send + Sync> =
-        match WinCaptionWindow::new(&app.config.caption) {
-            Ok(w) => Arc::new(w),
-            Err(CaptionError::AffinityFailed) => {
-                warn_box(
-                    "Không thể ẩn phụ đề khỏi chia sẻ màn hình.\n\
-                     Vì an toàn, Bio sẽ không hiện phụ đề. \
-                     Hãy cập nhật Windows và driver đồ hoạ rồi thử lại.",
-                );
-                return;
-            }
-            Err(e) => {
-                warn_box(&format!("Lỗi tạo cửa sổ phụ đề: {e}"));
-                return;
-            }
-        };
+    let Some(config) = with_app(|app| app.session.is_none().then(|| app.config.clone())) else {
+        return; // đang nghe rồi
+    };
 
-    match Session::start(app.config.clone(), caption) {
-        Ok(s) => app.session = Some(s),
+    // Tạo cửa sổ phụ đề: áp affinity NGAY. Nếu lỗi → KHÔNG nghe, báo người dùng.
+    let caption: Arc<dyn CaptionWindow + Send + Sync> = match WinCaptionWindow::new(&config.caption)
+    {
+        Ok(w) => Arc::new(w),
+        Err(CaptionError::AffinityFailed) => {
+            warn_box(
+                "Không thể ẩn phụ đề khỏi chia sẻ màn hình.\n\
+                 Vì an toàn, Bio sẽ không hiện phụ đề. \
+                 Hãy cập nhật Windows và driver đồ hoạ rồi thử lại.",
+            );
+            return;
+        }
+        Err(e) => {
+            warn_box(&format!("Lỗi tạo cửa sổ phụ đề: {e}"));
+            return;
+        }
+    };
+
+    match Session::start(config, caption) {
+        Ok(s) => with_app(|app| app.session = Some(s)),
         Err(e) => warn_box(&format!("Không bắt đầu nghe được: {e}")),
     }
 }
 
 unsafe fn on_stop() {
-    let app = APP.as_mut().unwrap();
-    if let Some(mut s) = app.session.take() {
-        s.stop();
+    let Some((mut session, save)) =
+        with_app(|app| app.session.take().map(|s| (s, app.config.save_transcript)))
+    else {
+        return;
+    };
+    // Dừng ngoài borrow (join luồng xử lý). Session drop tại đây, trên luồng UI.
+    session.stop();
+
+    if save {
+        let segments = session.transcript.lock().segments().to_vec();
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let name = bio_core::export::session_name(secs);
+        match bio_core::export::save_session(&Config::recordings_dir(), &name, &segments) {
+            Ok(Some((srt, _md))) => log::info!("đã lưu bản ghi: {}", srt.display()),
+            Ok(None) => log::info!("phiên rỗng, không lưu bản ghi"),
+            Err(e) => warn_box(&format!("Không lưu được bản ghi: {e}")),
+        }
     }
 }
 
@@ -194,7 +223,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 LRESULT(0)
             }
             WM_COMMAND => {
-                match (wp.0 & 0xFFFF) as usize {
+                match wp.0 & 0xFFFF {
                     ID_START => on_start(),
                     ID_STOP => on_stop(),
                     ID_SETTINGS => {

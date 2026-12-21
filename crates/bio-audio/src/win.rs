@@ -14,23 +14,40 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
-use windows::core::{implement, Interface, GUID, PCWSTR};
-use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
+use windows::core::{implement, Interface, PCWSTR, PROPVARIANT};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Media::Audio::{
-    eRender, ActivateAudioInterfaceAsync, IActivateAudioInterfaceAsyncOperation,
+    ActivateAudioInterfaceAsync, IActivateAudioInterfaceAsyncOperation,
     IActivateAudioInterfaceCompletionHandler, IActivateAudioInterfaceCompletionHandler_Impl,
     IAudioCaptureClient, IAudioClient, AUDCLNT_SHAREMODE_SHARED, AUDIOCLIENT_ACTIVATION_PARAMS,
-    AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK, AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS,
-    PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE, VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
-    WAVEFORMATEX, WAVE_FORMAT_PCM,
+    AUDIOCLIENT_ACTIVATION_PARAMS_0, AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
+    AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS, PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
+    VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, WAVEFORMATEX,
 };
-use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize};
-use windows::Win32::System::Com::{
-    CoTaskMemFree, StructuredStorage::PROPVARIANT, BLOB, CLSCTX_ALL, COINIT_MULTITHREADED,
-};
+use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 use windows::Win32::System::Threading::{
     CreateEventW, GetCurrentProcessId, SetEvent, WaitForSingleObject,
 };
+
+/// WAVE_FORMAT_PCM.
+const WAVE_FORMAT_PCM: u16 = 1;
+/// VT_BLOB trong PROPVARIANT.
+const VT_BLOB: u16 = 65;
+
+/// Bố cục nhị phân của PROPVARIANT khi chứa VT_BLOB (x64: 24 byte).
+/// windows 0.58 để PROPVARIANT là kiểu mờ, nên ta dựng đúng layout C rồi ép con trỏ.
+#[repr(C)]
+struct PropVariantBlob {
+    vt: u16,
+    reserved1: u16,
+    reserved2: u16,
+    reserved3: u16,
+    cb_size: u32,
+    blob_data: *mut u8,
+}
+
+// Kiểm tại lúc biên dịch: layout khớp kích thước PROPVARIANT thật.
+const _: () = assert!(std::mem::size_of::<PropVariantBlob>() == std::mem::size_of::<PROPVARIANT>());
 
 // Cờ luồng WASAPI (một số hằng không xuất ra crate nên khai báo trực tiếp).
 const AUDCLNT_STREAMFLAGS_LOOPBACK: u32 = 0x0002_0000;
@@ -51,7 +68,7 @@ struct ActivateHandler {
 impl IActivateAudioInterfaceCompletionHandler_Impl for ActivateHandler_Impl {
     fn ActivateCompleted(
         &self,
-        _op: windows::core::Ref<'_, IActivateAudioInterfaceAsyncOperation>,
+        _op: Option<&IActivateAudioInterfaceAsyncOperation>,
     ) -> windows::core::Result<()> {
         unsafe {
             let _ = SetEvent(self.done);
@@ -68,10 +85,6 @@ pub struct ProcessLoopbackSource {
 
 impl ProcessLoopbackSource {
     pub fn new() -> Result<Self, AudioError> {
-        // Process loopback cần Windows 10 build 19041+.
-        if !win_build_at_least(19041) {
-            return Err(AudioError::WindowsTooOld);
-        }
         let (tx, rx) = bounded::<Pcm>(64);
         let running = Arc::new(AtomicBool::new(true));
         let run2 = running.clone();
@@ -109,74 +122,74 @@ impl Drop for ProcessLoopbackSource {
     }
 }
 
-fn win_build_at_least(build: u32) -> bool {
-    use windows::Win32::System::SystemInformation::{GetVersionExW, OSVERSIONINFOW};
-    unsafe {
-        let mut info = OSVERSIONINFOW {
-            dwOSVersionInfoSize: std::mem::size_of::<OSVERSIONINFOW>() as u32,
-            ..Default::default()
-        };
-        // GetVersionExW bị "lie" nếu không có manifest, nhưng dwBuildNumber vẫn đáng tin
-        // để phân biệt mốc 19041 cho process loopback trong phần lớn trường hợp.
-        if GetVersionExW(&mut info).is_ok() {
-            return info.dwBuildNumber >= build;
-        }
-        true
-    }
-}
-
 /// Kích hoạt IAudioClient cho process loopback, loại trừ cây tiến trình hiện tại.
+///
+/// Không kiểm phiên bản Windows trước: GetVersionExW "nói dối" (trả build 9200)
+/// khi exe không có manifest. Thay vào đó, nếu kích hoạt thất bại thì báo lỗi
+/// kèm gợi ý cần Windows 10 build 19041+.
 unsafe fn activate_client() -> Result<IAudioClient, AudioError> {
-    let pid = GetCurrentProcessId();
-
     let mut params = AUDIOCLIENT_ACTIVATION_PARAMS {
         ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
-        ..Default::default()
-    };
-    params.Anonymous.ProcessLoopbackParams = AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
-        TargetProcessId: pid,
-        ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
+        Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
+            ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
+                TargetProcessId: GetCurrentProcessId(),
+                ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
+            },
+        },
     };
 
-    // Gói params vào PROPVARIANT dạng BLOB.
-    let mut prop = PROPVARIANT::default();
-    {
-        let v = &mut prop.Anonymous.Anonymous;
-        v.vt = windows::Win32::System::Variant::VT_BLOB;
-        v.Anonymous.blob = BLOB {
-            cbSize: std::mem::size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32,
-            pBlobData: &mut params as *mut _ as *mut u8,
-        };
-    }
+    // Gói params vào PROPVARIANT dạng VT_BLOB.
+    let prop = PropVariantBlob {
+        vt: VT_BLOB,
+        reserved1: 0,
+        reserved2: 0,
+        reserved3: 0,
+        cb_size: std::mem::size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32,
+        blob_data: &mut params as *mut _ as *mut u8,
+    };
 
     let done = CreateEventW(None, true, false, PCWSTR::null())
         .map_err(|e| AudioError::Activation(e.to_string()))?;
     let handler: IActivateAudioInterfaceCompletionHandler = ActivateHandler { done }.into();
 
-    let mut op: Option<IActivateAudioInterfaceAsyncOperation> = None;
-    ActivateAudioInterfaceAsync(
+    let activated = ActivateAudioInterfaceAsync(
         VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
         &IAudioClient::IID,
-        Some(&prop),
+        Some(&prop as *const PropVariantBlob as *const PROPVARIANT),
         &handler,
-        &mut op,
-    )
-    .map_err(|e| AudioError::Activation(e.to_string()))?;
+    );
+    let op = match activated {
+        Ok(op) => op,
+        Err(e) => {
+            let _ = CloseHandle(done);
+            return Err(activation_error(e));
+        }
+    };
 
-    // Chờ handler báo xong.
-    WaitForSingleObject(done, 5_000);
+    // Chờ handler báo xong (tối đa 5 giây).
+    let waited = WaitForSingleObject(done, 5_000);
+    let _ = CloseHandle(done);
+    if waited != WAIT_OBJECT_0 {
+        return Err(AudioError::Activation(
+            "hết thời gian chờ thiết bị âm thanh".into(),
+        ));
+    }
 
-    let op = op.ok_or_else(|| AudioError::Activation("không có operation".into()))?;
     let mut hr = windows::core::HRESULT(0);
     let mut iface: Option<windows::core::IUnknown> = None;
     op.GetActivateResult(&mut hr, &mut iface)
-        .map_err(|e| AudioError::Activation(e.to_string()))?;
-    hr.ok().map_err(|e| AudioError::Activation(e.to_string()))?;
-    let client: IAudioClient = iface
+        .map_err(activation_error)?;
+    hr.ok().map_err(activation_error)?;
+    iface
         .ok_or_else(|| AudioError::Activation("không lấy được IAudioClient".into()))?
-        .cast()
-        .map_err(|e| AudioError::Activation(e.to_string()))?;
-    Ok(client)
+        .cast::<IAudioClient>()
+        .map_err(activation_error)
+}
+
+fn activation_error(e: windows::core::Error) -> AudioError {
+    AudioError::Activation(format!(
+        "{e} (cần Windows 10 bản 2004 / build 19041 trở lên)"
+    ))
 }
 
 fn capture_loop(tx: Sender<Pcm>, running: Arc<AtomicBool>) -> Result<(), AudioError> {
@@ -193,7 +206,7 @@ unsafe fn capture_inner(tx: &Sender<Pcm>, running: &Arc<AtomicBool>) -> Result<(
 
     // Định dạng đích: PCM 16-bit, 16 kHz, mono. AUTOCONVERTPCM lo resample.
     let fmt = WAVEFORMATEX {
-        wFormatTag: WAVE_FORMAT_PCM as u16,
+        wFormatTag: WAVE_FORMAT_PCM,
         nChannels: TARGET_CHANNELS,
         nSamplesPerSec: TARGET_RATE,
         wBitsPerSample: 16,
@@ -260,7 +273,3 @@ unsafe fn capture_inner(tx: &Sender<Pcm>, running: &Arc<AtomicBool>) -> Result<(
     let _ = client.Stop();
     Ok(())
 }
-
-// GUID của IAudioClient dùng trong ActivateAudioInterfaceAsync.
-#[allow(dead_code)]
-const IID_IAUDIOCLIENT: GUID = GUID::from_u128(0x1CB9AD4C_DBFA_4c32_B178_C2F568A703B2);

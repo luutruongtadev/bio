@@ -18,11 +18,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
+          targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
       - name: Định dạng
         run: cargo fmt --all --check
       - name: Clippy (phần không phụ thuộc Windows)
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Clippy cho target Windows (bắt lỗi API Windows sớm, không cần runner Windows)
+        run: cargo clippy --workspace --all-targets --target x86_64-pc-windows-msvc -- -D warnings
       - name: Test
         run: cargo test --workspace
 

@@ -11,8 +11,8 @@ use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, CreateFontW, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, FillRect,
-    SelectObject, SetBkMode, SetTextColor, UpdateWindow, DT_CENTER, DT_WORDBREAK, FW_SEMIBOLD,
-    PAINTSTRUCT, TRANSPARENT,
+    SelectObject, SetBkMode, SetTextColor, DT_CENTER, DT_WORDBREAK, FW_SEMIBOLD, PAINTSTRUCT,
+    TRANSPARENT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetSystemMetrics,
@@ -92,9 +92,10 @@ impl CaptionWindow for WinCaptionWindow {
     fn set_text(&self, text: CaptionText) {
         self.shared.lock().text = text;
         unsafe {
-            // Yêu cầu vẽ lại.
-            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(self.hwnd, None, true);
-            let _ = UpdateWindow(self.hwnd);
+            // Chỉ đánh dấu cần vẽ lại (bất đồng bộ). KHÔNG gọi UpdateWindow ở đây:
+            // set_text chạy trên luồng xử lý, UpdateWindow sẽ gửi đồng bộ WM_PAINT
+            // sang luồng UI → deadlock khi luồng UI đang join() lúc bấm Dừng.
+            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(self.hwnd, None, false);
         }
     }
 
@@ -110,7 +111,7 @@ impl CaptionWindow for WinCaptionWindow {
                 CaptionAnchor::Top => (sh as f32 * 0.06) as i32,
                 CaptionAnchor::Bottom => sh - h - (sh as f32 * 0.10) as i32,
             };
-            let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE);
+            let _ = SetWindowPos(self.hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE);
 
             let alpha = (style.opacity.clamp(0.0, 1.0) * 255.0) as u8;
             let _ = SetLayeredWindowAttributes(self.hwnd, COLORREF(0), alpha, LWA_ALPHA);
@@ -125,7 +126,7 @@ impl CaptionWindow for WinCaptionWindow {
             let _ = ShowWindow(self.hwnd, SW_SHOWNA);
             let _ = SetWindowPos(
                 self.hwnd,
-                Some(HWND_TOPMOST),
+                HWND_TOPMOST,
                 0,
                 0,
                 0,
@@ -202,7 +203,7 @@ unsafe fn paint(hwnd: HWND) {
     // Nền đen (độ mờ do SetLayeredWindowAttributes quyết định).
     let bg = CreateSolidBrush(COLORREF(0));
     FillRect(hdc, &rc, bg);
-    let _ = DeleteObject(bg.into());
+    let _ = DeleteObject(bg);
 
     SetBkMode(hdc, TRANSPARENT);
 
@@ -222,7 +223,7 @@ unsafe fn paint(hwnd: HWND) {
         0,
         w!("Segoe UI"),
     );
-    let old = SelectObject(hdc, font.into());
+    let old = SelectObject(hdc, font);
 
     // Dựng chuỗi hiển thị theo chế độ.
     let mut display = String::new();
@@ -244,7 +245,7 @@ unsafe fn paint(hwnd: HWND) {
     DrawTextW(hdc, &mut wide, &mut text_rc, DT_CENTER | DT_WORDBREAK);
 
     SelectObject(hdc, old);
-    let _ = DeleteObject(font.into());
+    let _ = DeleteObject(font);
     let _ = EndPaint(hwnd, &ps);
 }
 
