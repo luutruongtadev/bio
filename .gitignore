@@ -22,3 +22,8 @@ Thumbs.db
 
 # Launcher build phụ
 launcher/node_modules/
+
+# Bản Python: model tải lúc chạy và bản ghi
+/python/models/
+/python/ban_ghi/
+__pycache__/

@@ -1,0 +1,33 @@
+# Bio — phụ đề tiếng Việt (bản Python, một file)
+
+Nghe cuộc họp tiếng Anh (Zoom, Teams, Meet, video trên trình duyệt) và hiện
+phụ đề tiếng Việt. Phụ đề **ẩn khỏi chia sẻ màn hình**: chỉ người ngồi trước máy thấy.
+
+## Chạy
+- **Bấm đúp `Chay-Bio.cmd`**, hoặc mở cmd trong thư mục này và gõ `py bio_dich.py`
+- Lần đầu: tự cài thư viện và tải model (~220 MB), **cần mạng một lần**.
+  Sau đó chạy **offline**.
+- **Đóng:** bấm chuột phải vào dòng phụ đề (hoặc Ctrl+C ở cửa sổ đen).
+  Bản ghi song ngữ (`.srt` + `.md`) được lưu vào thư mục `ban_ghi`.
+
+Cần: Windows 10 bản 2004+ hoặc Windows 11, Python 3.10+ (có tkinter, bản cài từ python.org có sẵn).
+
+## Tuỳ chọn
+| Lệnh | Tác dụng |
+|---|---|
+| `py bio_dich.py --song-ngu` | Hiện cả câu tiếng Anh |
+| `py bio_dich.py --model small.en` | Nhận dạng chính xác hơn, chậm hơn (`tiny.en` nhanh nhất) |
+| `py bio_dich.py --font 32 --top` | Chữ to hơn, đặt phụ đề ở trên |
+| `py bio_dich.py --opacity 0.6` | Nền trong hơn |
+| `py bio_dich.py --file a.wav` | Thử với một file WAV, in kết quả ra màn hình |
+
+## Lưu ý
+- Cửa sổ đen (console) **không** hiện nội dung phụ đề, vì nó **không** được ẩn khỏi chia sẻ màn hình.
+- Nếu mạng công ty có proxy và bước cài thư viện báo lỗi:
+  `py -m pip install --user --proxy http://PROXY:PORT faster-whisper sentencepiece PyAudioWPatch`
+- Bio nghe **loa mặc định** của Windows. Nếu app họp phát ra thiết bị khác, đặt thiết bị đó làm mặc định.
+
+## Model (offline)
+- Nhận dạng: Whisper `base.en` qua faster-whisper (MIT).
+- Dịch: Helsinki-NLP `opus-mt-en-vi`, bản CTranslate2 `gaudi/opus-mt-en-vi-ctranslate2`
+  (Apache-2.0), ghim commit và kiểm SHA-256.

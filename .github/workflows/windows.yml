@@ -29,6 +29,18 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
+  # Bản Python: kiểm cú pháp và lỗi tĩnh.
+  check-python:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install pyflakes
+      - run: python -m py_compile python/bio_dich.py
+      - run: python -m pyflakes python/bio_dich.py
+
   # Build thật ra file chạy Windows x64.
   build-windows:
     runs-on: windows-latest
