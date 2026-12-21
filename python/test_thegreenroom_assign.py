@@ -1,7 +1,7 @@
-"""Test bộ cắt câu (không cần model). Chạy: py -m pytest test_bio.py  hoặc  py test_bio.py"""
+"""Test bộ cắt câu (không cần model). Chạy: py -m pytest test_thegreenroom_assign.py  hoặc  py test_thegreenroom_assign.py"""
 import numpy as np
 
-import bio_dich as b
+import thegreenroom_assign as b
 
 R = 16000
 STEP = R // 10  # 0,1 s mỗi khối, như khi thu âm thật

@@ -1,29 +1,8 @@
-/target
-**/*.rs.bk
-Cargo.lock.bak
-
-# Model weights — KHÔNG commit vào repo (tải lúc chạy, kiểm SHA-256).
-/models/*
-!/models/.gitkeep
-!/models/manifest.json
-
-# Bản ghi / phụ đề xuất ra
-/recordings
-*.srt
-*.wav
-
-# IDE / OS
-.vs/
-.vscode/
-.idea/
-*.user
-Thumbs.db
-.DS_Store
-
-# Launcher build phụ
-launcher/node_modules/
-
-# Bản Python: model tải lúc chạy và bản ghi
+# Model tải lúc chạy, bản ghi cuộc họp, file tạm
 /python/models/
 /python/ban_ghi/
+/python/libs/
+/dist/
 __pycache__/
+*.pyc
+*.wav

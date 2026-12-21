@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-Bio — nghe cuộc họp tiếng Anh, hiện phụ đề tiếng Việt (chỉ người ngồi trước màn hình thấy).
+thegreenroom-assign — nghe cuộc họp tiếng Anh, hiện phụ đề tiếng Việt (chỉ người ngồi trước màn hình thấy).
 
 Cách chạy (Windows 10 bản 2004 trở lên / Windows 11, Python 3.10+):
-    py bio_dich.py                  nghe âm thanh hệ thống, hiện phụ đề
-    py bio_dich.py --file a.wav     thử với một file WAV (in kết quả ra màn hình)
-    py bio_dich.py --model base.en  nhận dạng chính xác hơn nhưng chậm hơn (mặc định: tiny.en)
+    py thegreenroom_assign.py                  nghe âm thanh hệ thống, hiện phụ đề
+    py thegreenroom_assign.py --file a.wav     thử với một file WAV (in kết quả ra màn hình)
+    py thegreenroom_assign.py --model base.en  nhận dạng chính xác hơn nhưng chậm hơn (mặc định: tiny.en)
 
 Lần đầu: tự cài thư viện (pip) và tự tải model (~220 MB). Cần mạng MỘT lần.
 Sau đó chạy hoàn toàn offline: âm thanh và văn bản không rời khỏi máy.
@@ -52,7 +52,7 @@ if BUNDLED:
     _running = f"{sys.version_info.major}.{sys.version_info.minor}"
     if _built_for and _built_for != _running:
         sys.exit(f"Gói này đóng gói cho Python {_built_for}, nhưng máy đang chạy Python {_running}. "
-                 f"Hãy chạy bằng: py -{_built_for} bio_dich.py")
+                 f"Hãy chạy bằng: py -{_built_for} thegreenroom_assign.py")
 
 # ---------------------------------------------------------------- cài thư viện
 REQUIRED = {  # tên import -> tên gói pip
@@ -366,7 +366,7 @@ class CaptionWindow:
         wrap = self.w - 40
         self.en = tk.Label(root, text="", fg="#bbbbbb", bg="black", wraplength=wrap,
                            font=("Segoe UI", max(10, font_size * 2 // 3)))
-        self.vi = tk.Label(root, text="Bio đang nghe… (chuột phải để đóng)", fg="white", bg="black",
+        self.vi = tk.Label(root, text="thegreenroom-assign đang nghe… (chuột phải để đóng)", fg="white", bg="black",
                            wraplength=wrap, font=("Segoe UI Semibold", font_size))
         if bilingual:
             self.en.pack(padx=20, pady=(10, 0))
@@ -489,8 +489,8 @@ BELOW_NORMAL_PRIORITY_CLASS = 0x4000
 
 
 def lower_priority():
-    """Chạy Bio ở mức ưu tiên dưới bình thường: khi CPU bận, video và app họp được dùng
-    CPU trước, Bio chỉ dùng phần còn dư (phụ đề có thể chậm hơn chút, nhưng không làm giật)."""
+    """Chạy thegreenroom-assign ở mức ưu tiên dưới bình thường: khi CPU bận, video và app họp được dùng
+    CPU trước, thegreenroom-assign chỉ dùng phần còn dư (phụ đề có thể chậm hơn chút, nhưng không làm giật)."""
     if sys.platform != "win32":
         return False
     import ctypes
@@ -579,7 +579,7 @@ def self_test(model_name):
     if sys.platform == "win32":
         def caption():
             win = CaptionWindow(26, False, 0.85, True)
-            win.show("Self-test", "Bio tự kiểm tra: phụ đề ẩn khỏi chia sẻ màn hình")
+            win.show("Self-test", "thegreenroom-assign tự kiểm tra: phụ đề ẩn khỏi chia sẻ màn hình")
             win.root.after(1500, win.close)
             win.root.mainloop()
             win.root.destroy()
@@ -626,7 +626,7 @@ def main():
         sys.exit(self_test(args.model))
 
     if lower_priority():
-        print("Bio chạy ở mức ưu tiên thấp để không làm giật video / app họp.")
+        print("thegreenroom-assign chạy ở mức ưu tiên thấp để không làm giật video / app họp.")
     threads = max(2, (os.cpu_count() or 4) // 2)
     asr = Recognizer(args.model, threads)
     mt = Translator(threads)

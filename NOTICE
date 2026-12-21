@@ -1,24 +1,14 @@
-Bio
-Copyright 2026 Bio contributors
+thegreenroom-assign
+Copyright 2026 thegreenroom-assign contributors
 
-This product is a derivative work. It was created by forking and heavily
-reducing the open-source project "Cicada" by wquguru
-(https://github.com/wquguru/cicada), which is licensed under the
-Apache License, Version 2.0.
+Licensed under the Apache License, Version 2.0 (see LICENSE).
 
-Phần mềm này là bản rút gọn (fork) của dự án mã nguồn mở "Cicada"
-(https://github.com/wquguru/cicada), giấy phép Apache-2.0.
+Lấy ý tưởng từ dự án mã nguồn mở "Cicada" của wquguru
+(https://github.com/wquguru/cicada, Apache-2.0): nghe âm thanh hệ thống bằng
+WASAPI loopback và ẩn cửa sổ phụ đề khỏi chia sẻ màn hình bằng
+SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE). thegreenroom-assign không chứa
+mã nguồn của Cicada; toàn bộ được viết lại bằng Python.
 
-Những ý tưởng/kỹ thuật tham khảo từ Cicada, được VIẾT LẠI bằng Rust:
-  - Thu âm hệ thống qua WASAPI process loopback, loại trừ chính tiến trình
-    của ứng dụng (tham khảo LoopbackProbe và SystemAudioTap của Cicada).
-  - Ẩn cửa sổ phụ đề khỏi chụp màn hình / chia sẻ màn hình bằng
-    SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE).
-  - Cửa sổ overlay không chiếm focus (WS_EX_NOACTIVATE / WS_EX_TOOLWINDOW).
-
-Code gốc của Cicada viết bằng C#/.NET; Bio KHÔNG chứa mã nguồn C# của Cicada.
-Toàn bộ mã Bio được viết bằng Rust.
-
---------------------------------------------------------------------------------
-Mô hình AI đi kèm (tải lúc chạy, không nằm trong repo) có giấy phép riêng của
-từng mô hình. Xem docs/MODELS.md để biết nguồn, giấy phép và SHA-256.
+Model AI được tải lúc đóng gói / chạy lần đầu, mỗi model có giấy phép riêng:
+  - Whisper tiny.en / base.en (Systran/faster-whisper-*): MIT
+  - Helsinki-NLP opus-mt-en-vi, bản CTranslate2 gaudi/opus-mt-en-vi-ctranslate2: Apache-2.0
