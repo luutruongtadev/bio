@@ -20,7 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     TrackPopupMenu, TranslateMessage, HMENU, IDI_APPLICATION, MF_STRING, MSG, TPM_BOTTOMALIGN,
     TPM_RIGHTBUTTON, WM_APP, WM_COMMAND, WM_DESTROY, WM_RBUTTONUP, WNDCLASSW, WS_OVERLAPPED,
 };
-use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONWARNING, MB_OK};
+use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_ICONWARNING, MB_OK};
 
 const WM_TRAY: u32 = WM_APP + 1;
 const ID_START: usize = 1001;
@@ -200,6 +200,19 @@ unsafe fn on_stop() {
             Ok(None) => log::info!("phiên rỗng, không lưu bản ghi"),
             Err(e) => warn_box(&format!("Không lưu được bản ghi: {e}")),
         }
+    }
+}
+
+/// Hộp thoại báo lỗi (dùng khi khởi động thất bại hoặc crash — bản release không có console).
+pub fn error_box(msg: &str) {
+    let wide: Vec<u16> = msg.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        MessageBoxW(
+            None,
+            PCWSTR(wide.as_ptr()),
+            w!("Bio — lỗi"),
+            MB_OK | MB_ICONERROR,
+        );
     }
 }
 
