@@ -1,0 +1,17 @@
+[package]
+name = "bio-asr"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+# Bật khi tích hợp whisper.cpp qua whisper-rs (sau khi chốt model).
+whisper = []
+
+[dependencies]
+anyhow.workspace = true
+thiserror.workspace = true
+log.workspace = true
+bio-core = { path = "../bio-core" }

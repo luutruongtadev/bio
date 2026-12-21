@@ -1,0 +1,18 @@
+{
+  "models": [
+    {
+      "id": "PLACEHOLDER-asr",
+      "kind": "asr",
+      "display_name": "(chưa chọn — xem docs/MODELS.md)",
+      "license": "",
+      "files": []
+    },
+    {
+      "id": "PLACEHOLDER-mt",
+      "kind": "mt",
+      "display_name": "(chưa chọn — xem docs/MODELS.md)",
+      "license": "",
+      "files": []
+    }
+  ]
+}

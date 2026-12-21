@@ -1,0 +1,66 @@
+name: Build Windows
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # Lint + test nhanh trên Linux (các crate không phụ thuộc Windows).
+  check-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Định dạng
+        run: cargo fmt --all --check
+      - name: Clippy (phần không phụ thuộc Windows)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace
+
+  # Build thật ra file chạy Windows x64.
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build release
+        run: cargo build --release --bin bio --target x86_64-pc-windows-msvc
+
+      - name: Clippy trên Windows (bao gồm module windows)
+        run: cargo clippy --target x86_64-pc-windows-msvc --bin bio -- -D warnings
+
+      - name: Đóng gói bản phát hành
+        shell: pwsh
+        run: |
+          $out = "dist/Bio"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item "target/x86_64-pc-windows-msvc/release/bio.exe" "$out/bio.exe"
+          Copy-Item "launcher/Bio.cmd" "$out/Bio.cmd"
+          Copy-Item "launcher/Bio-Launcher.ps1" "$out/Bio-Launcher.ps1"
+          Copy-Item "launcher/bio_launcher.py" "$out/bio_launcher.py"
+          Copy-Item "launcher/bio_launcher.js" "$out/bio_launcher.js"
+          Copy-Item "LICENSE" "$out/LICENSE"
+          Copy-Item "NOTICE" "$out/NOTICE"
+          Copy-Item "docs/HUONG_DAN_CHAY.md" "$out/HUONG_DAN_CHAY.md"
+          Copy-Item "models/manifest.json" "$out/manifest.json"
+          Compress-Archive -Path "$out/*" -DestinationPath "dist/Bio-windows-x64.zip" -Force
+
+      - name: Tải lên artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bio-windows-x64
+          path: dist/Bio-windows-x64.zip
+          if-no-files-found: error

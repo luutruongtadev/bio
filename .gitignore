@@ -1,0 +1,24 @@
+/target
+**/*.rs.bk
+Cargo.lock.bak
+
+# Model weights — KHÔNG commit vào repo (tải lúc chạy, kiểm SHA-256).
+/models/*
+!/models/.gitkeep
+!/models/manifest.json
+
+# Bản ghi / phụ đề xuất ra
+/recordings
+*.srt
+*.wav
+
+# IDE / OS
+.vs/
+.vscode/
+.idea/
+*.user
+Thumbs.db
+.DS_Store
+
+# Launcher build phụ
+launcher/node_modules/

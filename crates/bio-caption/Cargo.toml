@@ -1,0 +1,16 @@
+[package]
+name = "bio-caption"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+thiserror.workspace = true
+log.workspace = true
+parking_lot.workspace = true
+bio-core = { path = "../bio-core" }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true }
