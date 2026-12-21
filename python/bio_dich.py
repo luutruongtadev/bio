@@ -26,9 +26,28 @@ import threading
 import time
 from pathlib import Path
 
+# In tiếng Việt an toàn cả khi đầu ra bị chuyển hướng (Windows mặc định cp1252 -> crash).
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:  # noqa: BLE001
+        pass
+
 HERE = Path(__file__).resolve().parent
 MODELS_DIR = HERE / "models"
 RECORD_DIR = HERE / "ban_ghi"
+
+# Bản đóng gói: thư viện nằm sẵn trong thư mục "libs" cạnh file này (build cho
+# đúng một phiên bản Python). Đặt lên đầu sys.path để dùng nó thay vì cài qua pip.
+LIBS_DIR = HERE / "libs"
+BUNDLED = LIBS_DIR.is_dir()
+if BUNDLED:
+    sys.path.insert(0, str(LIBS_DIR))
+    _built_for = (LIBS_DIR / "PYTHON_VERSION").read_text().strip() if (LIBS_DIR / "PYTHON_VERSION").exists() else ""
+    _running = f"{sys.version_info.major}.{sys.version_info.minor}"
+    if _built_for and _built_for != _running:
+        sys.exit(f"Gói này đóng gói cho Python {_built_for}, nhưng máy đang chạy Python {_running}. "
+                 f"Hãy chạy bằng: py -{_built_for} bio_dich.py")
 
 # ---------------------------------------------------------------- cài thư viện
 REQUIRED = {  # tên import -> tên gói pip
@@ -42,6 +61,9 @@ if sys.platform == "win32":
 
 def ensure_packages():
     import importlib.util
+
+    if BUNDLED:
+        return  # thư viện đã đóng gói kèm, không cài gì
 
     missing = [pkg for mod, pkg in REQUIRED.items() if importlib.util.find_spec(mod) is None]
     if not missing:
@@ -95,9 +117,13 @@ def get_mt_model():
         if not path.exists():
             print(f"Đang tải model dịch: {name} ...")
             hf_hub_download(MT_REPO, name, revision=MT_REVISION, local_dir=target)
-        if digest and sha256(path) != digest:
-            path.unlink()
-            sys.exit(f"File model {name} sai SHA-256 (tải lỗi hoặc bị sửa). Đã xoá, hãy chạy lại.")
+    marker = target / ".sha256-ok"
+    if not marker.exists():
+        for name, digest in MT_FILES.items():
+            if digest and sha256(target / name) != digest:
+                (target / name).unlink()
+                sys.exit(f"File model {name} sai SHA-256 (tải lỗi hoặc bị sửa). Đã xoá, hãy chạy lại.")
+        marker.write_text("ok")
     return target
 
 
@@ -133,20 +159,49 @@ def split_sentences(text):
     return [x[0].upper() + x[1:] for x in parts]
 
 
+# Model nhận dạng (Systran/faster-whisper-*, MIT), ghim đúng commit + SHA-256 của model.bin.
+WHISPER_MODELS = {
+    "tiny.en": ("0d3d19a32d3338f10357c0889762bd8d64bbdeba",
+                "1a5afae06a4db91c975c9a9d78be5cc110ee4ea022ad57d55492e4550e936b2a"),
+    "base.en": ("3d3d5dee26484f91867d81cb899cfcf72b96be6c",
+                "2a166925539a16005f14ff328359f9b9adb9dc4fb631bb3b227526862e93e2ef"),
+    "small.en": ("d1d751a5f8271d482d14ca55d9e2deeebbae577f",
+                 "62b2a45b05ee59acb4a5341b33ee35e041395d378d418a18acfe4c9e768ee37a"),
+}
+WHISPER_FILES = ["model.bin", "config.json", "tokenizer.json", "vocabulary.txt"]
+
+
+def get_whisper_model(name):
+    """Thư mục model nhận dạng; chỉ tải khi chưa có (sau đó dùng offline, không hỏi mạng)."""
+    if name not in WHISPER_MODELS:
+        sys.exit(f"Model không hỗ trợ: {name}. Chọn một trong: {', '.join(WHISPER_MODELS)}")
+    revision, digest = WHISPER_MODELS[name]
+    target = MODELS_DIR / f"faster-whisper-{name}"
+    target.mkdir(parents=True, exist_ok=True)
+    for f in WHISPER_FILES:
+        if not (target / f).exists():
+            from huggingface_hub import hf_hub_download
+
+            print(f"Đang tải model nhận dạng {name}: {f} ...")
+            hf_hub_download(f"Systran/faster-whisper-{name}", f, revision=revision, local_dir=target)
+    marker = target / ".sha256-ok"  # kiểm SHA-256 một lần (file 145 MB, đọc mất vài giây)
+    if not marker.exists():
+        if sha256(target / "model.bin") != digest:
+            (target / "model.bin").unlink()
+            sys.exit(f"Model nhận dạng {name} sai SHA-256 (tải lỗi hoặc bị sửa). Đã xoá, hãy chạy lại.")
+        marker.write_text(digest)
+    return target
+
+
 class Recognizer:
     """Nhận dạng tiếng Anh bằng Whisper (faster-whisper, int8, CPU)."""
 
     def __init__(self, model_name, threads):
         from faster_whisper import WhisperModel
 
-        print(f"Đang nạp model nhận dạng '{model_name}' (lần đầu sẽ tải về)...")
-        self.model = WhisperModel(
-            model_name,
-            device="cpu",
-            compute_type="int8",
-            cpu_threads=threads,
-            download_root=str(MODELS_DIR / "whisper"),
-        )
+        path = get_whisper_model(model_name)
+        print(f"Đang nạp model nhận dạng '{model_name}'...")
+        self.model = WhisperModel(str(path), device="cpu", compute_type="int8", cpu_threads=threads)
 
     def __call__(self, audio16k):
         segments, _ = self.model.transcribe(
@@ -460,18 +515,68 @@ def run_live(args, asr, mt):
         print(f"Đã lưu bản ghi: {saved} (và file .md cùng tên)")
 
 
+def self_test(model_name):
+    """Kiểm tra từng phần, in OK/LỖI. Trả về mã thoát 0 nếu tất cả đều ổn."""
+    failures = []
+
+    def check(name, fn):
+        try:
+            info = fn()
+            print(f"[OK]   {name}" + (f": {info}" if info else ""))
+        except (Exception, SystemExit) as e:  # noqa: BLE001 — muốn báo mọi lỗi, kể cả sys.exit
+            print(f"[LỖI]  {name}: {e}")
+            failures.append(name)
+
+    check("Python", lambda: sys.version.split()[0] + (" + thư viện đóng gói kèm" if BUNDLED else ""))
+    check("Thư viện", lambda: [__import__(m) for m in REQUIRED] and "đủ")
+    check("Model nhận dạng", lambda: Recognizer(model_name, 2) and model_name)
+    check("Dịch thử", lambda: "Can everyone see my screen? -> " + Translator(2)("Can everyone see my screen?"))
+    if sys.platform == "win32":
+        def caption():
+            win = CaptionWindow(26, False, 0.85, True)
+            win.show("Self-test", "Bio tự kiểm tra: phụ đề ẩn khỏi chia sẻ màn hình")
+            win.root.after(1500, win.close)
+            win.root.mainloop()
+            win.root.destroy()
+            return "đã xác nhận WDA_EXCLUDEFROMCAPTURE"
+
+        def loopback():
+            import pyaudiowpatch as pyaudio
+
+            p = pyaudio.PyAudio()
+            try:
+                return p.get_default_wasapi_loopback()["name"]
+            finally:
+                p.terminate()
+
+        check("Phụ đề ẩn khỏi chia sẻ màn hình", caption)
+        check("Thiết bị thu âm hệ thống", loopback)
+    print("\nTất cả đều ổn." if not failures else f"\nCó {len(failures)} mục lỗi: {', '.join(failures)}")
+    return 1 if failures else 0
+
+
 def main():
     ap = argparse.ArgumentParser(description="Phụ đề tiếng Việt cho cuộc họp tiếng Anh")
-    ap.add_argument("--file", help="thử với một file âm thanh thay vì nghe trực tiếp")
-    ap.add_argument("--model", default="base.en",
+    ap.add_argument("--file", help="thử với một file WAV thay vì nghe trực tiếp")
+    ap.add_argument("--model", default="base.en", choices=list(WHISPER_MODELS),
                     help="model nhận dạng: tiny.en (nhanh nhất), base.en (mặc định), small.en (chính xác hơn)")
     ap.add_argument("--font", type=int, default=26, help="cỡ chữ phụ đề")
     ap.add_argument("--top", action="store_true", help="đặt phụ đề ở trên thay vì dưới")
     ap.add_argument("--opacity", type=float, default=0.85, help="độ đục nền 0.3–1.0")
     ap.add_argument("--song-ngu", action="store_true", help="hiện cả câu tiếng Anh")
+    ap.add_argument("--tu-kiem-tra", action="store_true", help="kiểm tra thư viện, model, phụ đề, thu âm")
+    ap.add_argument("--tai-model", action="store_true", help="chỉ tải model rồi thoát (dùng khi đóng gói)")
     args = ap.parse_args()
 
     ensure_packages()
+    if args.tai_model:
+        get_whisper_model(args.model)
+        get_mt_model()
+        print("Đã tải xong model.")
+        return
+    if args.tu_kiem_tra:
+        sys.exit(self_test(args.model))
+
     threads = max(2, (os.cpu_count() or 4) // 2)
     asr = Recognizer(args.model, threads)
     mt = Translator(threads)

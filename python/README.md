@@ -4,9 +4,15 @@ Nghe cuộc họp tiếng Anh (Zoom, Teams, Meet, video trên trình duyệt) v�
 phụ đề tiếng Việt. Phụ đề **ẩn khỏi chia sẻ màn hình**: chỉ người ngồi trước máy thấy.
 
 ## Chạy
-- **Bấm đúp `Chay-Bio.cmd`**, hoặc mở cmd trong thư mục này và gõ `py bio_dich.py`
-- Lần đầu: tự cài thư viện và tải model (~220 MB), **cần mạng một lần**.
-  Sau đó chạy **offline**.
+**Cách 1 — gói đóng sẵn (khuyên dùng, không cần mạng):** tải `Bio-Python-Windows`
+ở trang Actions của repo, giải nén, **bấm đúp `Bio\Chay-Bio.cmd`**. Thư viện và
+model đã có sẵn trong gói (khoảng 400 MB). Cần Python **3.12** đã cài trên máy.
+
+**Cách 2 — chỉ file .py:** `py bio_dich.py`. Lần đầu tự cài thư viện và tải model
+(~280 MB), **cần mạng một lần**; sau đó chạy offline.
+
+**Kiểm tra máy:** `Chay-Bio.cmd --tu-kiem-tra` (thư viện, model, dịch thử, phụ đề ẩn
+khỏi chia sẻ màn hình, thiết bị thu âm).
 - **Đóng:** bấm chuột phải vào dòng phụ đề (hoặc Ctrl+C ở cửa sổ đen).
   Bản ghi song ngữ (`.srt` + `.md`) được lưu vào thư mục `ban_ghi`.
 
@@ -20,6 +26,7 @@ Cần: Windows 10 bản 2004+ hoặc Windows 11, Python 3.10+ (có tkinter, bả
 | `py bio_dich.py --font 32 --top` | Chữ to hơn, đặt phụ đề ở trên |
 | `py bio_dich.py --opacity 0.6` | Nền trong hơn |
 | `py bio_dich.py --file a.wav` | Thử với một file WAV, in kết quả ra màn hình |
+| `py bio_dich.py --tu-kiem-tra` | Tự kiểm tra từng phần, báo OK/LỖI |
 
 ## Lưu ý
 - Cửa sổ đen (console) **không** hiện nội dung phụ đề, vì nó **không** được ẩn khỏi chia sẻ màn hình.

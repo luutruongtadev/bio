@@ -41,6 +41,56 @@ jobs:
       - run: python -m py_compile python/bio_dich.py
       - run: python -m pyflakes python/bio_dich.py
 
+  # Gói Python dùng ngay: thư viện + model đi kèm, không cần pip/mạng trên máy người dùng.
+  package-python:
+    needs: check-python
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Đóng gói thư viện (cho Python 3.12, Windows x64)
+        shell: pwsh
+        run: |
+          $out = "dist/Bio"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          python -m pip install --disable-pip-version-check --target "$out/libs" faster-whisper sentencepiece PyAudioWPatch
+          Set-Content -Path "$out/libs/PYTHON_VERSION" -Value "3.12" -NoNewline -Encoding ascii
+          Copy-Item python/bio_dich.py, python/Chay-Bio.cmd, python/README.md, LICENSE, NOTICE -Destination $out
+
+      - name: Tải model (ghim commit + kiểm SHA-256)
+        run: python dist/Bio/bio_dich.py --tai-model
+
+      - name: Thử trên Windows, KHÔNG mạng, chỉ dùng thư viện đóng gói
+        shell: pwsh
+        env:
+          HF_HUB_OFFLINE: "1"
+        run: |
+          curl.exe -sL -o jfk.wav https://raw.githubusercontent.com/ggerganov/whisper.cpp/master/samples/jfk.wav
+          python dist/Bio/bio_dich.py --file jfk.wav > out.txt 2>&1
+          $code = $LASTEXITCODE
+          python -c "import sys; t=open('out.txt',encoding='utf-8').read(); sys.stdout.reconfigure(encoding='utf-8'); print(t); sys.exit(0 if ('H\u00e3y h\u1ecfi' in t and '\u0111\u1ea5t n\u01b0\u1edbc' in t) else 1)"
+          if ($code -ne 0 -or $LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Tự kiểm tra (phụ đề + thu âm; máy CI không có loa nên mục thu âm có thể báo lỗi)
+        continue-on-error: true
+        env:
+          HF_HUB_OFFLINE: "1"
+        run: python dist/Bio/bio_dich.py --tu-kiem-tra
+
+      - name: Dọn file tạm
+        shell: pwsh
+        run: Get-ChildItem dist/Bio/models -Recurse -Directory -Filter .cache | Remove-Item -Recurse -Force
+
+      - name: Tải lên gói
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bio-Python-Windows
+          path: dist/
+          if-no-files-found: error
+
   # Build thật ra file chạy Windows x64.
   build-windows:
     runs-on: windows-latest
